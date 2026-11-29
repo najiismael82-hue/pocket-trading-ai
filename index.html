@@ -1,0 +1,297 @@
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocket Trading AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1020;color:#eef3ff;font-family:Arial;padding:16px}
+h1{text-align:center;color:#39d99a}
+p{color:#aab7ce;line-height:1.7}
+.card{background:#172238;border:1px solid #30415e;border-radius:16px;padding:16px;margin:14px 0}
+label{display:block;margin:12px 0 7px;color:#b8c5dc}
+input,select,textarea{width:100%;padding:13px;border:1px solid #405274;background:#0c1425;color:white;border-radius:10px;font-size:15px}
+textarea{height:230px;direction:ltr;text-align:left;font-family:monospace}
+button{width:100%;padding:15px;border:0;border-radius:12px;background:#16875d;color:white;font-size:18px;font-weight:bold;margin-top:12px}
+.result{text-align:center;font-size:38px;font-weight:bold;padding:16px}
+.green{color:#39df98}.red{color:#ff6379}.yellow{color:#ffbd45}
+.stat{display:flex;justify-content:space-between;gap:8px;padding:11px 2px;border-bottom:1px solid #30415e}
+.stat span{color:#aab7ce}
+.small{font-size:12px;color:#91a0ba}
+.tag{display:inline-block;background:#253650;padding:7px 10px;border-radius:8px;margin:4px}
+</style>
+</head>
+<body>
+
+<h1>⚡ POCKET TRADING AI</h1>
+<p style="text-align:center">Advanced Technical Market Analyzer</p>
+
+<div class="card">
+<h3>إعدادات التحليل</h3>
+
+<label>زوج التداول</label>
+<select id="pair">
+<option>EUR/USD OTC</option>
+<option>GBP/USD OTC</option>
+<option>USD/JPY OTC</option>
+<option>AUD/USD OTC</option>
+<option>EUR/GBP OTC</option>
+<option>EUR/USD</option>
+<option>GBP/USD</option>
+</select>
+
+<label>الفريم الزمني</label>
+<select id="tf">
+<option value="60">1 Minute</option>
+<option value="300">5 Minutes</option>
+<option value="900">15 Minutes</option>
+</select>
+
+<label>بيانات الشموع JSON</label>
+<textarea id="data" placeholder='{"candles":[{"open":1.08,"high":1.09,"low":1.07,"close":1.085,"time":123456}]}'>
+</textarea>
+
+<button onclick="analyze()">حلّل السوق الآن</button>
+<p class="small">أدخل 100 شمعة على الأقل، من الأقدم إلى الأحدث.</p>
+</div>
+
+<div class="card">
+<h3>نتيجة الذكاء التحليلي</h3>
+<div id="signal" class="result yellow">WAIT</div>
+<div id="reason">بانتظار بيانات السوق</div>
+<div id="agreement"></div>
+</div>
+
+<div class="card">
+<h3>المؤشرات الفنية</h3>
+<div id="stats">بانتظار التحليل</div>
+</div>
+
+<div class="card">
+<h3>الدعم والمقاومة</h3>
+<div id="levels">بانتظار التحليل</div>
+</div>
+
+<div class="card">
+<h3>تحليل الشموع</h3>
+<div id="patterns">بانتظار التحليل</div>
+</div>
+
+<div class="card">
+<h3>إدارة المخاطر</h3>
+<div id="risk">بانتظار التحليل</div>
+</div>
+
+<p class="small">
+الأداة تقدم تحليلاً فنياً احتماليّاً. توافق المؤشرات ليس نسبة نجاح مؤكدة.
+لا تدخل صفقة اعتماداً على إشارة واحدة.
+</p>
+
+<script>
+function ema(a,p){
+ let k=2/(p+1),v=a[0];
+ for(let i=1;i<a.length;i++)v=a[i]*k+v*(1-k);
+ return v;
+}
+
+function rsi(a,p=14){
+ let gain=0,loss=0;
+ for(let i=a.length-p;i<a.length;i++){
+ let d=a[i]-a[i-1];
+ if(d>0)gain+=d;
+ else loss-=d;
+ }
+ if(loss===0)return 100;
+ return 100-100/(1+gain/loss);
+}
+
+function macd(a){
+ let f=[],s=[];
+ for(let i=0;i<a.length;i++){
+ f.push(ema(a.slice(0,i+1),12));
+ s.push(ema(a.slice(0,i+1),26));
+ }
+ let line=f.map((v,i)=>v-s[i]);
+ let sig=ema(line.slice(-30),9);
+ return {line:line.at(-1),signal:sig};
+}
+
+function atr(c,p=14){
+ let t=[];
+ for(let i=c.length-p;i<c.length;i++){
+ let h=c[i].high,l=c[i].low,pc=c[i-1].close;
+ t.push(Math.max(h-l,Math.abs(h-pc),Math.abs(l-pc)));
+ }
+ return t.reduce((a,b)=>a+b,0)/t.length;
+}
+
+function bollinger(a,p=20){
+ let x=a.slice(-p);
+ let avg=x.reduce((s,v)=>s+v,0)/p;
+ let sd=Math.sqrt(x.reduce((s,v)=>s+(v-avg)**2,0)/p);
+ return {upper:avg+2*sd,lower:avg-2*sd,middle:avg};
+}
+
+function pattern(c){
+ let a=c.at(-1),b=c.at(-2);
+ let body=Math.abs(a.close-a.open);
+ let range=a.high-a.low;
+ let lower=Math.min(a.open,a.close)-a.low;
+ let upper=a.high-Math.max(a.open,a.close);
+ let out=[];
+ if(range===0)return ["شمعة بلا حركة واضحة"];
+ if(body/range<0.1)out.push("شمعة Doji: تردد السوق");
+ if(lower>body*2&&upper<body)out.push("مطرقة محتملة");
+ if(upper>body*2&&lower<body)out.push("شهاب محتمل");
+ if(a.close>b.open&&a.open<b.close&&a.close>a.open)
+ out.push("احتمال ابتلاع شرائي");
+ if(a.close<b.open&&a.open>b.close&&a.close<a.open)
+ out.push("احتمال ابتلاع بيعي");
+ if(!out.length)out.push("لا يوجد نموذج شموع قوي");
+ return out;
+}
+
+function row(k,v){
+ return `<div class="stat"><span>${k}</span><b>${v}</b></div>`;
+}
+
+function analyze(){
+ try{
+ let raw=JSON.parse(document.getElementById("data").value);
+ let c=raw.candles;
+
+ if(!Array.isArray(c)||c.length<100)
+ throw Error("أدخل 100 شمعة على الأقل.");
+
+ c=c.map(x=>({
+ open:Number(x.open),high:Number(x.high),
+ low:Number(x.low),close:Number(x.close),
+ time:Number(x.time)
+ }));
+
+ for(let x of c){
+ if(![x.open,x.high,x.low,x.close].every(Number.isFinite)||
+ x.high<x.low||x.high<Math.max(x.open,x.close)||
+ x.low>Math.min(x.open,x.close))
+ throw Error("بيانات إحدى الشموع غير صحيحة.");
+ }
+
+ for(let i=1;i<c.length;i++){
+ if(c[i].time&&c[i-1].time&&
+ c[i].time<=c[i-1].time)
+ throw Error("رتب الشموع من الأقدم إلى الأحدث.");
+ }
+
+ let a=c.map(x=>x.close);
+ let price=a.at(-1);
+ let e9=ema(a.slice(-60),9);
+ let e21=ema(a.slice(-80),21);
+ let e50=ema(a.slice(-100),50);
+ let rv=rsi(a);
+ let mc=macd(a);
+ let av=atr(c);
+ let bb=bollinger(a);
+ let last=c.at(-1);
+ let prev=c.at(-2);
+ let support=Math.min(...c.slice(-21,-1).map(x=>x.low));
+ let resistance=Math.max(...c.slice(-21,-1).map(x=>x.high));
+
+ let buy=0,sell=0,reasons=[];
+
+ if(e9>e21&&e21>e50){
+ buy+=2;reasons.push("اتجاه صاعد: EMA");
+ }else if(e9<e21&&e21<e50){
+ sell+=2;reasons.push("اتجاه هابط: EMA");
+ }
+
+ if(rv>50&&rv<68){
+ buy++;reasons.push("RSI إيجابي");
+ }else if(rv<50&&rv>32){
+ sell++;reasons.push("RSI سلبي");
+ }else if(rv>=70){
+ reasons.push("RSI تشبع شرائي");
+ }else if(rv<=30){
+ reasons.push("RSI تشبع بيعي");
+ }
+
+ if(mc.line>mc.signal&&mc.line>0){
+ buy++;reasons.push("MACD إيجابي");
+ }else if(mc.line<mc.signal&&mc.line<0){
+ sell++;reasons.push("MACD سلبي");
+ }
+
+ if(last.close>last.open&&prev.close>prev.open){
+ buy++;reasons.push("شمعتان صاعدتان");
+ }else if(last.close<last.open&&prev.close<prev.open){
+ sell++;reasons.push("شمعتان هابطتان");
+ }
+
+ if(price>bb.middle)buy++;
+ else sell++;
+
+ if(price>support&&price-support<av*.5){
+ buy++;reasons.push("قريب من الدعم");
+ }
+ if(resistance-price>=0&&resistance-price<av*.5){
+ sell++;reasons.push("قريب من المقاومة");
+ }
+
+ let direction="WAIT",cls="yellow";
+ if(buy>=5&&buy>=sell+2&&rv<70){
+ direction="CALL";cls="green";
+ }else if(sell>=5&&sell>=buy+2&&rv>30){
+ direction="PUT";cls="red";
+ }
+
+ let max=Math.max(buy,sell);
+ let total=buy+sell;
+ let agreement=total?Math.round(max/total*100):0;
+
+ document.getElementById("signal").textContent=direction;
+ document.getElementById("signal").className="result "+cls;
+
+ document.getElementById("reason").innerHTML=
+ reasons.length?reasons.join("<br>"):"لا يوجد توافق كافٍ";
+
+ document.getElementById("agreement").innerHTML=
+ `<h3>توافق المؤشرات: ${agreement}%</h3>
+ <span class="tag">شراء ${buy}</span>
+ <span class="tag">بيع ${sell}</span>`;
+
+ document.getElementById("stats").innerHTML=
+ row("السعر",price)+
+ row("EMA 9",e9.toFixed(6))+
+ row("EMA 21",e21.toFixed(6))+
+ row("EMA 50",e50.toFixed(6))+
+ row("RSI",rv.toFixed(2))+
+ row("MACD",mc.line.toFixed(7))+
+ row("MACD Signal",mc.signal.toFixed(7))+
+ row("ATR",av.toFixed(7))+
+ row("Bollinger Upper",bb.upper.toFixed(6))+
+ row("Bollinger Lower",bb.lower.toFixed(6));
+
+ document.getElementById("levels").innerHTML=
+ row("الدعم",support)+
+ row("المقاومة",resistance)+
+ row("المسافة من الدعم",(price-support).toFixed(6))+
+ row("المسافة من المقاومة",(resistance-price).toFixed(6));
+
+ document.getElementById("patterns").innerHTML=
+ pattern(c).map(x=>`<div class="stat">${x}</div>`).join("");
+
+ document.getElementById("risk").innerHTML=
+ row("ATR الحالي",av.toFixed(7))+
+ row("حالة السوق",av/price>0.002?"تذبذب مرتفع":"تذبذب منخفض أو متوسط")+
+ "<p>لا توجد توصية بحجم صفقة أو مدة دخول مضمونة.</p>";
+
+ }catch(e){
+ document.getElementById("signal").textContent="ERROR";
+ document.getElementById("signal").className="result red";
+ document.getElementById("reason").textContent=e.message;
+ }
+}
+</script>
+</body>
+</html>
